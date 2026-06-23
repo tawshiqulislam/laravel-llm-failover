@@ -1,0 +1,28 @@
+{
+    "name": "tawshiqulislam/laravel-llm-failover",
+    "description": "A resilient LLM client wrapper for Laravel that handles 503/429 transit spikes, safely strips empty safety responses, and enforces history timeline chronology.",
+    "license": "MIT",
+    "authors": [
+        {
+            "name": "Md. Tawshiqul Islam Rafi",
+            "email": "tawshiq.rafi02@gmail.com"
+        }
+    ],
+    "require": {
+        "php": "^8.3",
+        "illuminate/support": "^10.0|^11.0|^12.0|^13.0",
+        "illuminate/http": "^10.0|^11.0|^12.0|^13.0"
+    },
+    "autoload": {
+        "psr-4": {
+            "TawshiqulIslam\\LlmFailover\\": "src/"
+        }
+    },
+    "extra": {
+        "laravel": {
+            "providers": [
+                "TawshiqulIslam\\LlmFailover\\LlmFailoverServiceProvider"
+            ]
+        }
+    }
+}
