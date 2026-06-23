@@ -1,6 +1,6 @@
 {
     "name": "tawshiqulislam/laravel-llm-failover",
-    "description": "A resilient LLM client wrapper for Laravel that handles 503/429 transit spikes, safely strips empty safety responses, and enforces history timeline chronology.",
+    "description": "A provider-agnostic LLM gateway for Laravel with retries, graceful failover, chronological chat history, and pluggable AI drivers.",
     "license": "MIT",
     "authors": [
         {

@@ -15,27 +15,20 @@ class GeminiDriver implements LlmDriverInterface
         $baseUrl = config('llm-failover.drivers.gemini.base_url');
 
         if (blank($apiKey)) {
-            throw new \RuntimeException('GEMINI_API_KEY configuration is missing.');
+            throw new RuntimeException('GEMINI_API_KEY configuration is missing.');
         }
 
         $contents = [];
-
-        // foreach ($conversationHistory as $message) {
-        //     $role = $message['role'] === 'assistant' ? 'model' : 'user';
-        //     $contents[] = [
-        //         'role' => $role,
-        //         'parts' => [['text' => $message['content']]],
-        //     ];
-        // }
-
         foreach ($conversationHistory as $message) {
-            $role = $message['role'] === 'assistant' ? 'model' : 'user';
-            $text = $message['content'] ?? '';
+            $role = ($message['role'] ?? 'user') === 'assistant' ? 'model' : 'user';
+            $text = (string) ($message['content'] ?? '');
 
-            // RESTORED: Collapse consecutive identical roles to satisfy Gemini's schema constraints
-            if (!empty($contents) && end($contents)['role'] === $role) {
-                $lastKey = array_key_last($contents);
-                $contents[$lastKey]['parts'][0]['text'] .= "\n" . $text;
+            if ($text === '') {
+                continue;
+            }
+
+            if (!empty($contents) && $contents[array_key_last($contents)]['role'] === $role) {
+                $contents[array_key_last($contents)]['parts'][0]['text'] .= "\n" . $text;
             } else {
                 $contents[] = [
                     'role' => $role,
@@ -46,46 +39,49 @@ class GeminiDriver implements LlmDriverInterface
 
         $url = "{$baseUrl}/{$model}:generateContent?key={$apiKey}";
 
-        // UPDATED: Clean structure passing systemInstruction properly to Gemini v1beta/v1 endpoints
-        $response = Http::withHeaders(['content-type' => 'application/json'])
-            ->post($url, [
-                'systemInstruction' => [
-                    'parts' => [
-                        ['text' => $systemPrompt]
-                    ]
-                ],
-                'contents' => $contents,
-                'generationConfig' => [
-                    'maxOutputTokens' => 1000, 
-                    'temperature' => 0.7
-                ],
-            ]);
+        try {
+            $response = Http::acceptJson()
+                ->asJson()
+                ->retry(2, 250)
+                ->timeout(30)
+                ->post($url, [
+                    'systemInstruction' => [
+                        'parts' => [['text' => $systemPrompt]],
+                    ],
+                    'contents' => $contents,
+                    'generationConfig' => [
+                        'maxOutputTokens' => (int) config('llm-failover.drivers.gemini.max_output_tokens', 1000),
+                        'temperature' => (float) config('llm-failover.drivers.gemini.temperature', 0.7),
+                    ],
+                ]);
+        } catch (\Throwable $e) {
+            return $this->fallback(
+                'Network or timeout error while calling Gemini.',
+                ['exception' => $e->getMessage()]
+            );
+        }
 
         if ($response->failed()) {
-            if (in_array($response->status(), [429, 503])) {
-                return [
-                    'reply' => 'The AI system is currently receiving a high volume of requests. Please try again shortly.',
-                    'is_fallback' => true,
-                    'error_status' => $response->status(),
-                    'usage' => ['input_tokens' => 0, 'output_tokens' => 0],
-                ];
+            $status = $response->status();
+
+            if (in_array($status, [429, 503], true)) {
+                return $this->fallback(
+                    'Gemini is temporarily overloaded.',
+                    ['status' => $status, 'body' => $response->body()]
+                );
             }
-            throw new \RuntimeException("LLM Gateway Error: " . $response->status() . " - " . $response->body());
+
+            throw new RuntimeException("Gemini API request failed: {$status} {$response->body()}");
         }
 
         $data = $response->json();
-        
-        // Let's catch exactly where Gemini saves its response data stream
-        $replyText = $data['candidates'][0]['content']['parts'][0]['text'] ?? '';
+        $replyText = data_get($data, 'candidates.0.content.parts.0.text', '');
 
-        if (trim($replyText) === '') {
-            $reason = $data['candidates'][0]['finishReason'] ?? 'UNKNOWN';
-            
-            if ($reason === 'STOP') {
-                $replyText = "Dukkhito, ami ei bisoye kono tothyo dite parchi na. Apnake ki amader product ba service er bepare sahajya korte pari?";
-            } else {
-                $replyText = 'I cannot fulfill this request under our structural business query guidelines.';
-            }
+        if (trim((string) $replyText) === '') {
+            return $this->fallback(
+                'Gemini returned an empty response.',
+                ['data' => $data]
+            );
         }
 
         $usage = $data['usageMetadata'] ?? [];
@@ -93,10 +89,30 @@ class GeminiDriver implements LlmDriverInterface
         return [
             'reply' => $replyText,
             'is_fallback' => false,
+            'error' => null,
             'usage' => [
-                'input_tokens' => $usage['promptTokenCount'] ?? 0,
-                'output_tokens' => $usage['candidatesTokenCount'] ?? 0,
+                'input_tokens' => (int) ($usage['promptTokenCount'] ?? 0),
+                'output_tokens' => (int) ($usage['candidatesTokenCount'] ?? 0),
+                'cached_input_tokens' => 0,
             ],
+            'model' => $model,
+        ];
+    }
+
+    private function fallback(string $message, array $context = []): array
+    {
+        Log::warning($message, $context);
+
+        return [
+            'reply' => 'Sorry, I am having trouble responding right now. Please try again shortly.',
+            'is_fallback' => true,
+            'error' => $message,
+            'usage' => [
+                'input_tokens' => 0,
+                'output_tokens' => 0,
+                'cached_input_tokens' => 0,
+            ],
+            'model' => config('llm-failover.drivers.gemini.default_model', 'gemini-2.5-flash'),
         ];
     }
 }

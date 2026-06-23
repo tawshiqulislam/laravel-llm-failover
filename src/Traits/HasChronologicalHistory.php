@@ -6,22 +6,27 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 trait HasChronologicalHistory
 {
-    /**
-     * Resolves the UUID/same-second timestamp timeline scramble via a clean two-step SQL pluck lookup.
-     */
     public function getChronologicalHistory(HasMany $relation, int $maxMessages = 20): array
     {
-        $ids = $relation->orderBy('id', 'desc')
+        $ids = (clone $relation->getQuery())
+            ->orderByDesc('id')
             ->limit($maxMessages)
             ->pluck('id');
 
-        return $relation->whereIn('id', $ids)
+        if ($ids->isEmpty()) {
+            return [];
+        }
+
+        return $relation->getRelated()
+            ->newQuery()
+            ->whereIn('id', $ids)
             ->orderBy('id', 'asc')
             ->get()
             ->map(fn ($msg) => [
-                'role' => $msg->direction === 'inbound' || $msg->role === 'user' ? 'user' : 'assistant',
-                'content' => $msg->body ?? $msg->content,
+                'role' => ($msg->direction ?? $msg->role) === 'inbound' ? 'user' : 'assistant',
+                'content' => $msg->body ?? $msg->content ?? '',
             ])
+            ->values()
             ->all();
     }
 }
