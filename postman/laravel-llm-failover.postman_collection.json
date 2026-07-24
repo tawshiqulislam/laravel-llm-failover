@@ -1,0 +1,262 @@
+{
+  "info": {
+    "name": "Laravel LLM Failover - Provider API Examples",
+    "description": "Runnable examples of the outbound provider requests made by Laravel LLM Failover. These requests call the providers directly; they do not exercise the package's Laravel service container or failover gateway.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "GEMINI_API_KEY",
+      "value": "your_gemini_api_key",
+      "type": "string"
+    },
+    {
+      "key": "OPENAI_API_KEY",
+      "value": "your_openai_api_key",
+      "type": "string"
+    },
+    {
+      "key": "ANTHROPIC_API_KEY",
+      "value": "your_anthropic_api_key",
+      "type": "string"
+    },
+    {
+      "key": "GEMINI_BASE_URL",
+      "value": "https://generativelanguage.googleapis.com/v1beta/models",
+      "type": "string"
+    },
+    {
+      "key": "OPENAI_BASE_URL",
+      "value": "https://api.openai.com/v1",
+      "type": "string"
+    },
+    {
+      "key": "ANTHROPIC_BASE_URL",
+      "value": "https://api.anthropic.com/v1",
+      "type": "string"
+    },
+    {
+      "key": "GEMINI_MODEL",
+      "value": "gemini-2.5-flash",
+      "type": "string"
+    },
+    {
+      "key": "OPENAI_MODEL",
+      "value": "gpt-4o-mini",
+      "type": "string"
+    },
+    {
+      "key": "ANTHROPIC_MODEL",
+      "value": "claude-opus-4-8",
+      "type": "string"
+    }
+  ],
+  "item": [
+    {
+      "name": "Gemini - Generate Content",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "x-goog-api-key",
+            "value": "{{GEMINI_API_KEY}}",
+            "type": "text"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json",
+            "type": "text"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"contents\": [\n    {\n      \"role\": \"user\",\n      \"parts\": [\n        {\n          \"text\": \"Say hello in one short sentence.\"\n        }\n      ]\n    }\n  ],\n  \"generationConfig\": {\n    \"temperature\": 0.7,\n    \"maxOutputTokens\": 256\n  }\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": {
+          "raw": "{{GEMINI_BASE_URL}}/{{GEMINI_MODEL}}:generateContent",
+          "host": [
+            "{{GEMINI_BASE_URL}}"
+          ],
+          "path": [
+            "{{GEMINI_MODEL}}:generateContent"
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const key = pm.variables.get('GEMINI_API_KEY');",
+              "if (!key || key.startsWith('your_')) {",
+              "  throw new Error('Set the GEMINI_API_KEY collection variable before running this request.');",
+              "}"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Gemini returned HTTP 2xx', () => {",
+              "  pm.expect(pm.response.code).to.be.within(200, 299);",
+              "});",
+              "pm.test('Gemini returned at least one text part', () => {",
+              "  const body = pm.response.json();",
+              "  const parts = body?.candidates?.[0]?.content?.parts ?? [];",
+              "  pm.expect(parts.some(part => typeof part.text === 'string' && part.text.length > 0)).to.equal(true);",
+              "});"
+            ]
+          }
+        }
+      ],
+      "response": []
+    },
+    {
+      "name": "OpenAI - Chat Completions",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{OPENAI_API_KEY}}",
+            "type": "text"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json",
+            "type": "text"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"model\": \"{{OPENAI_MODEL}}\",\n  \"messages\": [\n    {\n      \"role\": \"system\",\n      \"content\": \"You are a helpful assistant.\"\n    },\n    {\n      \"role\": \"user\",\n      \"content\": \"Say hello in one short sentence.\"\n    }\n  ],\n  \"temperature\": 0.7,\n  \"max_completion_tokens\": 256\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": {
+          "raw": "{{OPENAI_BASE_URL}}/chat/completions",
+          "host": [
+            "{{OPENAI_BASE_URL}}"
+          ],
+          "path": [
+            "chat",
+            "completions"
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const key = pm.variables.get('OPENAI_API_KEY');",
+              "if (!key || key.startsWith('your_')) {",
+              "  throw new Error('Set the OPENAI_API_KEY collection variable before running this request.');",
+              "}"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('OpenAI returned HTTP 2xx', () => {",
+              "  pm.expect(pm.response.code).to.be.within(200, 299);",
+              "});",
+              "pm.test('OpenAI returned message content', () => {",
+              "  const body = pm.response.json();",
+              "  pm.expect(body?.choices?.[0]?.message?.content).to.be.a('string').and.not.empty;",
+              "});"
+            ]
+          }
+        }
+      ],
+      "response": []
+    },
+    {
+      "name": "Anthropic - Messages",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "x-api-key",
+            "value": "{{ANTHROPIC_API_KEY}}",
+            "type": "text"
+          },
+          {
+            "key": "anthropic-version",
+            "value": "2023-06-01",
+            "type": "text"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json",
+            "type": "text"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"model\": \"{{ANTHROPIC_MODEL}}\",\n  \"max_tokens\": 256,\n  \"messages\": [\n    {\n      \"role\": \"user\",\n      \"content\": \"Say hello in one short sentence.\"\n    }\n  ]\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": {
+          "raw": "{{ANTHROPIC_BASE_URL}}/messages",
+          "host": [
+            "{{ANTHROPIC_BASE_URL}}"
+          ],
+          "path": [
+            "messages"
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const key = pm.variables.get('ANTHROPIC_API_KEY');",
+              "if (!key || key.startsWith('your_')) {",
+              "  throw new Error('Set the ANTHROPIC_API_KEY collection variable before running this request.');",
+              "}"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Anthropic returned HTTP 2xx', () => {",
+              "  pm.expect(pm.response.code).to.be.within(200, 299);",
+              "});",
+              "pm.test('Anthropic returned at least one text block', () => {",
+              "  const body = pm.response.json();",
+              "  const blocks = Array.isArray(body?.content) ? body.content : [];",
+              "  pm.expect(blocks.some(block => block.type === 'text' && typeof block.text === 'string' && block.text.length > 0)).to.equal(true);",
+              "});"
+            ]
+          }
+        }
+      ],
+      "response": []
+    }
+  ]
+}

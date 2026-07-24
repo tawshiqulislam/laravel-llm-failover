@@ -1,161 +1,115 @@
-## Publish the Configuration
+# Expected Response Schema
 
-Publish the package configuration:
-
-```bash
-php artisan vendor:publish --tag="llm-failover-config"
-```
-
----
-
-## Configuration
-
-Configure your preferred driver and API credentials in your project's `.env` file.
-
-```env
-LLM_DEFAULT_DRIVER=gemini
-
-GEMINI_API_KEY=your-api-key-here
-GEMINI_BASE_URL=https://generativelanguage.googleapis.com/v1beta/models
-GEMINI_DEFAULT_MODEL=gemini-2.5-flash
-GEMINI_MAX_OUTPUT_TOKENS=1000
-GEMINI_TEMPERATURE=0.7
-```
-
----
-
-# Usage
-
-## Building Conversation History
-
-Use the `HasChronologicalHistory` trait on your conversation model to build AI-ready chat history in chronological order.
-
-```php
-use Illuminate\Database\Eloquent\Model;
-use TawshiqulIslam\LlmFailover\Traits\HasChronologicalHistory;
-
-class Conversation extends Model
-{
-    use HasChronologicalHistory;
-
-    public function messages()
-    {
-        return $this->hasMany(Message::class);
-    }
-}
-```
-
-Retrieve the most recent conversation history:
-
-```php
-$history = $conversation->getChronologicalHistory(
-    $conversation->messages(),
-    20
-);
-```
-
-The returned array is already formatted for supported LLM providers.
-
----
-
-## Dependency Injection
-
-Resolve the configured AI driver through Laravel's service container.
-
-```php
-use TawshiqulIslam\LlmFailover\Contracts\LlmDriverInterface;
-
-class ChatResponseService
-{
-    public function __construct(
-        private LlmDriverInterface $aiClient
-    ) {}
-
-    public function processReply(
-        string $model,
-        string $systemPrompt,
-        array $history
-    ): string {
-
-        $result = $this->aiClient->send(
-            $model,
-            $systemPrompt,
-            $history
-        );
-
-        if ($result['is_fallback']) {
-            logger()->warning($result['error']);
-        }
-
-        return $result['reply'];
-    }
-}
-```
-
----
-
-# Response Format
-
-Every driver returns the same response structure, allowing your application to work independently of the underlying AI provider.
+Every bundled driver, custom driver, and the failover gateway must return this array shape:
 
 ```php
 [
     'reply' => 'Generated response',
-
     'is_fallback' => false,
-
     'error' => null,
-
     'usage' => [
         'input_tokens' => 124,
         'output_tokens' => 45,
         'cached_input_tokens' => 0,
     ],
-
     'model' => 'gemini-2.5-flash',
+    'driver' => 'gemini',
 ]
 ```
 
-### Response Fields
+## Fields
 
-| Field | Description |
-|-------|-------------|
-| `reply` | The AI-generated response or fallback message. |
-| `is_fallback` | Indicates whether a fallback response was returned instead of a successful AI response. |
-| `error` | Error description when a fallback occurs; otherwise `null`. |
-| `usage` | Token usage information reported by the provider. |
-| `model` | The model that processed the request. |
+| Field | Type | Description |
+|---|---|---|
+| `reply` | `string` | Provider text or the configured graceful fallback reply. |
+| `is_fallback` | `bool` | Whether `reply` is a fallback instead of provider-generated text. |
+| `error` | `string\|null` | `null` on success; otherwise a safe failure description. |
+| `usage` | `array` | Normalized token-usage values. |
+| `usage.input_tokens` | `int` | Prompt/input tokens reported by the successful provider. |
+| `usage.output_tokens` | `int` | Completion/output tokens reported by the successful provider. |
+| `usage.cached_input_tokens` | `int` | Cached prompt tokens reported by the provider. |
+| `model` | `string` | Requested or configured model associated with the result. |
+| `driver` | `string\|null` | Provider name for a success/direct fallback; `null` when the gateway exhausts its chain. |
 
----
+Provider mappings for cached input are:
 
-# Current Features
+- Gemini: `usageMetadata.cachedContentTokenCount`
+- OpenAI: `usage.prompt_tokens_details.cached_tokens`
+- Anthropic: `usage.cache_read_input_tokens`
 
-- Driver-based architecture
-- Gemini driver
-- Automatic retries
-- Network timeout handling
-- Graceful fallbacks
-- Conversation history builder
-- Chronological message ordering
-- Consecutive role collapsing for Gemini
-- Consistent response format across drivers
+Missing provider usage fields normalize to `0`.
 
----
+## Successful response
 
-# Contributing
+On success:
 
-Contributions are welcome.
+- `is_fallback` is `false`.
+- `error` is `null`.
+- `driver` identifies the provider that returned the reply.
+- `usage` contains the successful provider's available token counts.
 
-Feel free to submit issues or pull requests for:
+## Direct-driver fallback
 
-- Additional AI providers (OpenAI, Anthropic Claude, DeepSeek, Grok, etc.)
-- New failover strategies
-- Driver improvements
-- Performance optimizations
-- Documentation enhancements
+A direct driver returns a fallback response after a network failure, exhausted retryable response, empty reply, safety block, or supported refusal:
 
----
+```php
+[
+    'reply' => 'Sorry, I am having trouble responding right now. Please try again shortly.',
+    'is_fallback' => true,
+    'error' => 'Gemini is temporarily unavailable.',
+    'usage' => [
+        'input_tokens' => 0,
+        'output_tokens' => 0,
+        'cached_input_tokens' => 0,
+    ],
+    'model' => 'gemini-2.5-flash',
+    'driver' => 'gemini',
+]
+```
 
-# License
+## Exhausted failover chain
 
-This package is open-sourced software licensed under the MIT License.
+The gateway does not surface an intermediate fallback. It tries the next configured provider. If every provider fails, it returns:
+
+```php
+[
+    'reply' => 'Sorry, I am having trouble responding right now. Please try again shortly.',
+    'is_fallback' => true,
+    'error' => 'All providers in the failover chain failed. gemini: ...; openai: ...',
+    'usage' => [
+        'input_tokens' => 0,
+        'output_tokens' => 0,
+        'cached_input_tokens' => 0,
+    ],
+    'model' => 'gpt-4o-mini',
+    'driver' => null,
+]
+```
+
+`model` is the last fallback result's requested/configured model when one exists; it may be an empty string if every provider failed before returning a result. `driver` is always `null` because no provider produced the reply.
+
+## Conditions that return a fallback
+
+- Connection failure or timeout after retries
+- `408` or `429`
+- Any `5xx` provider response, including Anthropic `529`
+- Empty or safety-blocked text
+- OpenAI response with a non-empty `message.refusal`
+- Anthropic response with `stop_reason: refusal`
+
+## Conditions that throw
+
+Direct provider calls throw:
+
+| Exception | Condition |
+|---|---|
+| `MissingApiKeyException` | The selected provider has no configured key. |
+| `ProviderRequestException` | The provider returns a non-retryable rejection such as `400`, `401`, `403`, or `404`. |
+| `UnsupportedDriverException` | The requested driver is not built in or registered. |
+| `InvalidArgumentException` | Conversation history is empty, malformed, or contains no usable text. |
+
+Inside the failover gateway, missing keys and provider rejections skip to the next provider. Unknown drivers and invalid caller history throw immediately. If all otherwise-valid providers fail, the gateway returns the aggregate fallback above.
+
+`ProviderRequestException::responseBody()` provides explicit access to the raw provider body. The normal exception and aggregate fallback messages omit it.
+
+See [README.md](README.md) for installation, configuration, and full usage documentation.

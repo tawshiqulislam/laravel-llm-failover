@@ -1,7 +1,18 @@
 {
     "name": "tawshiqulislam/laravel-llm-failover",
-    "description": "A provider-agnostic LLM gateway for Laravel with retries, graceful failover, chronological chat history, and pluggable AI drivers.",
+    "description": "A provider-agnostic LLM gateway for Laravel with a real failover chain, retries, graceful degradation, chronological chat history, and pluggable AI drivers (Gemini, OpenAI, Anthropic).",
     "license": "MIT",
+    "keywords": [
+        "laravel",
+        "llm",
+        "ai",
+        "failover",
+        "gemini",
+        "openai",
+        "anthropic",
+        "chatbot",
+        "gateway"
+    ],
     "authors": [
         {
             "name": "Md. Tawshiqul Islam Rafi",
@@ -9,20 +20,48 @@
         }
     ],
     "require": {
-        "php": "^8.3",
+        "php": "^8.2",
+        "guzzlehttp/guzzle": "^7.15.1",
         "illuminate/support": "^10.0|^11.0|^12.0|^13.0",
-        "illuminate/http": "^10.0|^11.0|^12.0|^13.0"
+        "illuminate/http": "^10.0|^11.0|^12.0|^13.0",
+        "illuminate/database": "^10.0|^11.0|^12.0|^13.0"
+    },
+    "require-dev": {
+        "orchestra/testbench": "^8.22|^9.0|^10.0|^11.0",
+        "phpstan/phpstan": "^2.1",
+        "phpunit/phpunit": "^10.5|^11.5.50|^12.5.8|^13.0"
     },
     "autoload": {
         "psr-4": {
             "TawshiqulIslam\\LlmFailover\\": "src/"
         }
     },
+    "autoload-dev": {
+        "psr-4": {
+            "TawshiqulIslam\\LlmFailover\\Tests\\": "tests/"
+        }
+    },
+    "scripts": {
+        "analyse": "phpstan analyse --no-progress --memory-limit=512M",
+        "check": [
+            "@test",
+            "@analyse"
+        ],
+        "test": "phpunit"
+    },
+    "config": {
+        "sort-packages": true
+    },
+    "minimum-stability": "stable",
+    "prefer-stable": true,
     "extra": {
         "laravel": {
             "providers": [
                 "TawshiqulIslam\\LlmFailover\\LlmFailoverServiceProvider"
-            ]
+            ],
+            "aliases": {
+                "Llm": "TawshiqulIslam\\LlmFailover\\Facades\\Llm"
+            }
         }
     }
 }

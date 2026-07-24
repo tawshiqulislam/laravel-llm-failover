@@ -3,9 +3,7 @@
 namespace TawshiqulIslam\LlmFailover;
 
 use Illuminate\Support\ServiceProvider;
-use InvalidArgumentException;
 use TawshiqulIslam\LlmFailover\Contracts\LlmDriverInterface;
-use TawshiqulIslam\LlmFailover\Drivers\GeminiDriver;
 
 class LlmFailoverServiceProvider extends ServiceProvider
 {
@@ -13,13 +11,22 @@ class LlmFailoverServiceProvider extends ServiceProvider
     {
         $this->mergeConfigFrom(__DIR__.'/../config/llm-failover.php', 'llm-failover');
 
-        $this->app->singleton(LlmDriverInterface::class, function ($app) {
-            $driver = config('llm-failover.default', 'gemini');
+        $this->app->singleton(LlmManager::class, static fn ($app) => new LlmManager($app));
+        $this->app->alias(LlmManager::class, 'llm-failover');
 
-            return match ($driver) {
-                'gemini' => $app->make(GeminiDriver::class),
-                default => throw new InvalidArgumentException("Driver [{$driver}] is not supported yet."),
-            };
+        $this->app->singleton(FailoverGateway::class, static function ($app) {
+            $config = (array) $app['config']->get('llm-failover.failover', []);
+            $config['log_fallbacks'] = (bool) $app['config']->get('llm-failover.log_fallbacks', true);
+
+            return new FailoverGateway($app->make(LlmManager::class), $config);
+        });
+
+        $this->app->singleton(LlmDriverInterface::class, static function ($app) {
+            if ((bool) $app['config']->get('llm-failover.failover.enabled', true)) {
+                return $app->make(FailoverGateway::class);
+            }
+
+            return $app->make(LlmManager::class)->driver();
         });
     }
 
